@@ -60,7 +60,6 @@ jobs:
           if ($shell_cpp) {
             $path = $shell_cpp.Path
             $content = Get-Content $path -Raw
-            # バージョン表示直後（シェル起動時）に自動LOADを実行
             $newContent = $content -replace '(DuckDB::LibraryVersion\(\)\s*;)', "`$1`n`t`tExecuteSQL(`"LOAD quack; LOAD excel;`");"
             if ($newContent -ne $content) {
               Set-Content $path $newContent -NoNewline
