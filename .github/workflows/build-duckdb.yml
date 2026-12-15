@@ -23,14 +23,12 @@ jobs:
         run: |
           $db_cpp = "src/main/database.cpp"
           $content = Get-Content $db_cpp -Raw
-          # DatabaseInstance::Initialize の中で LoadAllExtensions(*this) が呼ばれている直後、または load_extensions ブロックの直後に挿入
-          if ($content -match '(ExtensionHelper::LoadAllExtensions\s*\(\s*\*this\s*\)\s*;)') {
-            $newContent = $content -replace '(ExtensionHelper::LoadAllExtensions\s*\(\s*\*this\s*\)\s*;)', "`$1`n`tExtensionHelper::LoadExternalExtension(*this, `"quack`");`n`tExtensionHelper::LoadExternalExtension(*this, `"excel`");"
+          if ($content -match '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)') {
+            $newContent = $content -replace '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)', "`$1`n`tExtensionHelper::LoadExternalExtension(*this, `"quack`");`n`tExtensionHelper::LoadExternalExtension(*this, `"excel`");"
             Set-Content $db_cpp $newContent -NoNewline
-            Write-Host "Successfully injected after LoadAllExtensions(*this) in $db_cpp"
+            Write-Host "Successfully injected auto-load into $db_cpp"
           } else {
-            Write-Host "LoadAllExtensions not matched, printing extension lines in database.cpp for inspection:"
-            Select-String -Path $db_cpp -Pattern "Extension" | ForEach-Object { Write-Host $_.Line }
+            Write-Error "Pattern not found in database.cpp"
             exit 1
           }
 
@@ -74,6 +72,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang-cl `
             -DCMAKE_CXX_COMPILER=clang-cl `
             -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TRY_COMPILE_CONFIGURATION=Release `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
@@ -81,9 +80,9 @@ jobs:
             -DEXTENSION_CONFIGS="$ext_cfg" `
             -DBUILD_UNITTESTS=0 `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
-            -DCMAKE_CXX_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
-            -DCMAKE_C_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
-            -DCMAKE_EXE_LINKER_FLAGS="-flto=full /OPT:REF /OPT:ICF `"$vcpkg_lib`""
+            -DCMAKE_CXX_FLAGS_RELEASE="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
+            -DCMAKE_C_FLAGS_RELEASE="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
+            -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`""
 
       - name: Build DuckDB
         run: cmake --build build --parallel
