@@ -27,17 +27,13 @@ jobs:
             $inject = @'
           $1
           	{
-          		ExtensionLoadOptions quack_opts;
-          		quack_opts.name = "quack";
-          		ExtensionHelper::LoadExternalExtension(*this, *fs, quack_opts);
-          		ExtensionLoadOptions excel_opts;
-          		excel_opts.name = "excel";
-          		ExtensionHelper::LoadExternalExtension(*this, *fs, excel_opts);
+          		Connection init_con(*this);
+          		init_con.Query("LOAD quack; LOAD excel;");
           	}
           '@
             $newContent = $content -replace '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)', $inject
             Set-Content $db_cpp $newContent -NoNewline
-            Write-Host "Successfully injected auto-load (v2.0.1 API) into $db_cpp"
+            Write-Host "Successfully injected Connection::Query auto-load into $db_cpp"
           } else {
             Write-Error "Pattern not found in database.cpp"
             exit 1
