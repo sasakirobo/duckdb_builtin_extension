@@ -40,18 +40,18 @@ jobs:
         with:
           path: |
             ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-          key: vcpkg-win64-openssl-curl-expat-mimalloc-v3
+          key: vcpkg-win64-static-mt-openssl-curl-expat-mimalloc-v4
 
-      - name: Install Dependencies via vcpkg
+      - name: Install Dependencies via vcpkg (Static /MT)
         run: |
           vcpkg install `
-            openssl:x64-windows-static-md `
-            "curl[openssl]:x64-windows-static-md" `
-            expat:x64-windows-static-md `
-            minizip-ng:x64-windows-static-md `
-            simdutf:x64-windows-static-md `
-            zstd:x64-windows-static-md `
-            mimalloc:x64-windows-static-md
+            openssl:x64-windows-static `
+            "curl[openssl]:x64-windows-static" `
+            expat:x64-windows-static `
+            minizip-ng:x64-windows-static `
+            simdutf:x64-windows-static `
+            zstd:x64-windows-static `
+            mimalloc:x64-windows-static
 
       - name: Create Community Extension Config (mssql)
         run: |
@@ -63,10 +63,10 @@ jobs:
           duckdb_extension_statically_link(mssql)
           "@ | Out-File -FilePath custom_extensions.cmake -Encoding ascii
 
-      - name: Configure CMake (Clang-cl + Full LTO + mimalloc + 6 Extensions)
+      - name: Configure CMake (Clang-cl + Full LTO + mimalloc + Static /MT)
         run: |
-          $vcpkg_inc = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/include"
-          $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/lib/mimalloc.lib"
+          $vcpkg_inc = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/include"
+          $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
           $ext_cfg = (Resolve-Path "custom_extensions.cmake").Path -replace '\\', '/'
 
           cmake -B build -G "Ninja" `
@@ -76,16 +76,16 @@ jobs:
             -DCMAKE_CXX_COMPILER_WORKS=1 `
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
             -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs;encodings" `
             -DEXTENSION_CONFIGS="$ext_cfg" `
             -DBUILD_UNITTESTS=0 `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
-            -DCMAKE_CXX_FLAGS_RELEASE="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
-            -DCMAKE_C_FLAGS_RELEASE="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
-            -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`"" `
-            -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`""
+            -DCMAKE_CXX_FLAGS_RELEASE="/MT /O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
+            -DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
+            -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" advapi32.lib bcrypt.lib" `
+            -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" advapi32.lib bcrypt.lib"
 
       - name: Build DuckDB
         run: cmake --build build --parallel
