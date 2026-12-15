@@ -1,15 +1,15 @@
-name: Build Optimized DuckDB v2.0.1 Win64
+name: Build Ultra-Optimized DuckDB v2.0.1 Win64
 
 on:
   workflow_dispatch:
     inputs:
-      arch_flag:
-        description: 'CPU Optimization Flag (/arch:AVX2 or /arch:AVX512)'
+      march_flags:
+        description: 'Target Arch Flags'
         required: true
-        default: '/arch:AVX2'
+        default: '-march=x86-64-v3 -mtune=alderlake'
 
 jobs:
-  build-win64:
+  build-win64-clang:
     runs-on: windows-latest
     steps:
       - name: Checkout DuckDB v2.0.1
@@ -19,26 +19,33 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
+      - name: Setup MSVC / Clang Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Setup vcpkg & OpenSSL
         run: |
           vcpkg install openssl:x64-windows-static-md
 
-      - name: Configure CMake (Intel Optimized + Static Extensions)
+      - name: Configure CMake (Clang-cl + ThinLTO + HP Laptop Optimized)
         run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -B build -G "Ninja" `
+            -DCMAKE_C_COMPILER=clang-cl `
+            -DCMAKE_CXX_COMPILER=clang-cl `
+            -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
             -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs" `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
-            -DCMAKE_CXX_FLAGS="/O2 /Ob2 /Oi /Ot ${{ github.event.inputs.arch_flag }} /DNDEBUG" `
-            -DCMAKE_C_FLAGS="/O2 /Ob2 /Oi /Ot ${{ github.event.inputs.arch_flag }} /DNDEBUG"
+            -DCMAKE_CXX_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=thin /DNDEBUG" `
+            -DCMAKE_C_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=thin /DNDEBUG" `
+            -DCMAKE_EXE_LINKER_FLAGS="-flto=thin"
 
       - name: Build DuckDB
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build --parallel
 
       - name: Upload Binary Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: duckdb-v2.0.1-win64-intel-optimized
-          path: build/Release/duckdb.exe
+          name: duckdb-v2.0.1-win64-hp-optimized
+          path: build/duckdb.exe
