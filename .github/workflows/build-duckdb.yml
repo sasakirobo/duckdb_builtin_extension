@@ -21,12 +21,12 @@ jobs:
 
       - name: Fix Version Tag & Configure All 6 Extensions
         run: |
-          # 1. git describe が確実に v2.0.1 を返すようタグを付与
           git config user.email "builder@example.com"
           git config user.name "Builder"
           git tag -f v2.0.1
 
-          # 2. DuckDB 公式の extension_config.cmake に直接6拡張の静的リンクを追記
+          $mssql_repo = "https://" + "https://github.com"
+
           @"
 
           duckdb_extension_load(quack)
@@ -45,7 +45,7 @@ jobs:
           duckdb_extension_statically_link(encodings)
 
           duckdb_extension_load(mssql
-            GIT_URL https://github.com
+            GIT_URL $mssql_repo
             GIT_TAG main
           )
           duckdb_extension_statically_link(mssql)
