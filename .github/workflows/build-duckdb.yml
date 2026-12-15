@@ -1,4 +1,4 @@
-name: Build Max-Optimized DuckDB v2.0.1 Win64 (6 Extensions)
+name: Build Max-Optimized DuckDB v2.0.1 Win64 (6 Extensions + AutoLoad)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       march_flags:
         description: 'Target Arch Flags'
         required: true
-        default: '-march=x86-64-v3 -mtune=alderlake'
+        default: '-march=x86-64-v3 -mtune=generic'
 
 jobs:
   build-win64-max:
@@ -19,7 +19,25 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
-      - name: Setup MSVC / Clang Environment
+      - name: Inject Auto-Load Quack and Excel on Startup
+        run: |
+          $db_cpp = "src/main/database.cpp"
+          $content = Get-Content $db_cpp -Raw
+          $target = "LoadStaticExtensions();"
+          $replacement = @"
+          LoadStaticExtensions();
+          	ExtensionHelper::LoadExternalExtension(*this, "quack");
+          	ExtensionHelper::LoadExternalExtension(*this, "excel");
+          "@
+          if ($content -match [regex]::Escape($target)) {
+            $content = $content.Replace($target, $replacement)
+            Set-Content $db_cpp $content -NoNewline
+            Write-Host "Successfully injected auto-load for quack and excel!"
+          } else {
+            Write-Error "LoadStaticExtensions() not found in database.cpp"
+          }
+
+      - name: Setup MSVC Environment
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Cache vcpkg packages
@@ -66,8 +84,8 @@ jobs:
             -DEXTENSION_CONFIGS="$ext_cfg" `
             -DBUILD_UNITTESTS=0 `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
-            -DCMAKE_CXX_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
-            -DCMAKE_C_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /DNDEBUG" `
+            -DCMAKE_CXX_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
+            -DCMAKE_C_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
             -DCMAKE_EXE_LINKER_FLAGS="-flto=full /OPT:REF /OPT:ICF `"$vcpkg_lib`""
 
       - name: Build DuckDB
