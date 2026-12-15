@@ -19,22 +19,35 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
-      - name: Checkout Official Out-of-Tree Extensions (v2.0.1)
-        run: |
-          mkdir external_extensions
-          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/quack
-          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/quack }
+      - name: Checkout quack extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-quack
+          path: external_extensions/quack
+          fetch-depth: 1
 
-          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/excel
-          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/excel }
+      - name: Checkout excel extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-excel
+          path: external_extensions/excel
+          fetch-depth: 1
 
-          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/httpfs
-          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/httpfs }
+      - name: Checkout httpfs extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-httpfs
+          path: external_extensions/httpfs
+          fetch-depth: 1
 
-          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/encodings
-          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/encodings }
+      - name: Checkout encodings extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-encodings
+          path: external_extensions/encodings
+          fetch-depth: 1
 
-      - name: Checkout mssql-extension (with submodules)
+      - name: Checkout mssql extension (with submodules)
         uses: actions/checkout@v4
         with:
           repository: hugr-lab/mssql-extension
