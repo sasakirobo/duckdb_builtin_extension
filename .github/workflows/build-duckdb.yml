@@ -1,4 +1,4 @@
-name: Build Ultra-Optimized DuckDB v2.0.1 Win64
+name: Build Max-Optimized DuckDB v2.0.1 Win64 (6 Extensions)
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         default: '-march=x86-64-v3 -mtune=alderlake'
 
 jobs:
-  build-win64-clang:
+  build-win64-max:
     runs-on: windows-latest
     steps:
       - name: Checkout DuckDB v2.0.1
@@ -22,12 +22,39 @@ jobs:
       - name: Setup MSVC / Clang Environment
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Setup vcpkg & OpenSSL
-        run: |
-          vcpkg install openssl:x64-windows-static-md
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
+          key: vcpkg-win64-openssl-expat-mimalloc-v2
 
-      - name: Configure CMake (Clang-cl + ThinLTO + HP Laptop Optimized)
+      - name: Install Dependencies via vcpkg
         run: |
+          vcpkg install `
+            openssl:x64-windows-static-md `
+            expat:x64-windows-static-md `
+            minizip-ng:x64-windows-static-md `
+            simdutf:x64-windows-static-md `
+            zstd:x64-windows-static-md `
+            mimalloc:x64-windows-static-md
+
+      - name: Create Community Extension Config (mssql)
+        run: |
+          @"
+          duckdb_extension_load(mssql
+            GIT_URL https://github.com
+            GIT_TAG main
+          )
+          duckdb_extension_statically_link(mssql)
+          "@ | Out-File -FilePath custom_extensions.cmake -Encoding ascii
+
+      - name: Configure CMake (Clang-cl + Full LTO + mimalloc + 6 Extensions)
+        run: |
+          $vcpkg_inc = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/include"
+          $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/lib/mimalloc.lib"
+          $ext_cfg = (Resolve-Path "custom_extensions.cmake").Path -replace '\\', '/'
+
           cmake -B build -G "Ninja" `
             -DCMAKE_C_COMPILER=clang-cl `
             -DCMAKE_CXX_COMPILER=clang-cl `
@@ -35,11 +62,13 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
-            -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs" `
+            -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs;encodings" `
+            -DEXTENSION_CONFIGS="$ext_cfg" `
+            -DBUILD_UNITTESTS=0 `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
-            -DCMAKE_CXX_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=thin /DNDEBUG" `
-            -DCMAKE_C_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=thin /DNDEBUG" `
-            -DCMAKE_EXE_LINKER_FLAGS="-flto=thin"
+            -DCMAKE_CXX_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /FI`"$vcpkg_inc/mimalloc-new-delete.h`" /DNDEBUG" `
+            -DCMAKE_C_FLAGS="/O2 /Oi /Ot ${{ github.event.inputs.march_flags }} -flto=full /DNDEBUG" `
+            -DCMAKE_EXE_LINKER_FLAGS="-flto=full /OPT:REF /OPT:ICF `"$vcpkg_lib`""
 
       - name: Build DuckDB
         run: cmake --build build --parallel
@@ -47,5 +76,5 @@ jobs:
       - name: Upload Binary Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: duckdb-v2.0.1-win64-hp-optimized
+          name: duckdb-v2.0.1-win64-max-optimized
           path: build/duckdb.exe
