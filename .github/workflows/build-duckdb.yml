@@ -19,13 +19,21 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
+      - name: Checkout mssql-extension
+        uses: actions/checkout@v4
+        with:
+          repository: hugr-lab/mssql-extension
+          ref: main
+          path: external_extensions/mssql
+          fetch-depth: 1
+
       - name: Fix Version Tag & Configure All 6 Extensions
         run: |
           git config user.email "builder@example.com"
           git config user.name "Builder"
           git tag -f v2.0.1
 
-          $mssql_repo = "https://" + "https://github.com"
+          $mssql_dir = (Resolve-Path "external_extensions/mssql").Path -replace '\\', '/'
 
           @"
 
@@ -45,8 +53,7 @@ jobs:
           duckdb_extension_statically_link(encodings)
 
           duckdb_extension_load(mssql
-            GIT_URL $mssql_repo
-            GIT_TAG main
+            SOURCE_DIR "$mssql_dir"
           )
           duckdb_extension_statically_link(mssql)
           "@ | Add-Content -Path "extension/extension_config.cmake" -Encoding ascii
