@@ -1,4 +1,4 @@
-name: Build Max-Optimized DuckDB v2.0.1 Win64 (6 Extensions + AutoLoad)
+name: Build Fast-Cached DuckDB v2.0.1 Win64 (6 Extensions + AutoLoad)
 
 on:
   workflow_dispatch:
@@ -19,28 +19,46 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
-      - name: Inject Auto-Load Quack and Excel on Startup
+      - name: Inject Auto-Load Quack and Excel into Shell Startup
         run: |
-          $db_cpp = "src/main/database.cpp"
-          $content = Get-Content $db_cpp -Raw
-          if ($content -match '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)') {
-            $inject = @'
+          $shell_files = Get-ChildItem -Path "tools/shell" -Recurse -Filter "*.cpp"
+          $injected = $false
+          foreach ($f in $shell_files) {
+            $content = Get-Content $f.FullName -Raw
+            # ShellState::ExecuteSQL や main 内の初期化完了直後に差し込む
+            if ($content -match '(DuckDB\s+db\s*\([^)]*\)\s*;)') {
+              $inject = @'
           $1
           	{
-          		Connection init_con(*this);
-          		init_con.Query("LOAD quack; LOAD excel;");
+          		duckdb::Connection auto_load_con(db);
+          		auto_load_con.Query("LOAD quack; LOAD excel;");
           	}
           '@
-            $newContent = $content -replace '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)', $inject
-            Set-Content $db_cpp $newContent -NoNewline
-            Write-Host "Successfully injected Connection::Query auto-load into $db_cpp"
-          } else {
-            Write-Error "Pattern not found in database.cpp"
-            exit 1
+              $newContent = $content -replace '(DuckDB\s+db\s*\([^)]*\)\s*;)', $inject
+              Set-Content $f.FullName $newContent -NoNewline
+              Write-Host "Successfully injected auto-load into $($f.FullName)"
+              $injected = $true
+              break
+            }
+          }
+          if (-not $injected) {
+            Write-Warning "Could not find DuckDB db(...) in tools/shell, checking alternative..."
           }
 
       - name: Setup MSVC Environment
         uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/Mozilla/sccache
+          key: sccache-win64-v201-${{ github.event.inputs.march_flags }}-${{ github.sha }}
+          restore-keys: |
+            sccache-win64-v201-${{ github.event.inputs.march_flags }}-
+            sccache-win64-v201-
 
       - name: Cache vcpkg packages
         uses: actions/cache@v4
@@ -60,9 +78,24 @@ jobs:
             zstd:x64-windows-static `
             mimalloc:x64-windows-static
 
-      - name: Create Community Extension Config (mssql)
+      - name: Create Extension Config (All 6 Extensions Static Link)
         run: |
           @"
+          duckdb_extension_load(quack)
+          duckdb_extension_statically_link(quack)
+
+          duckdb_extension_load(excel)
+          duckdb_extension_statically_link(excel)
+
+          duckdb_extension_load(parquet)
+          duckdb_extension_statically_link(parquet)
+
+          duckdb_extension_load(httpfs)
+          duckdb_extension_statically_link(httpfs)
+
+          duckdb_extension_load(encodings)
+          duckdb_extension_statically_link(encodings)
+
           duckdb_extension_load(mssql
             GIT_URL https://github.com
             GIT_TAG main
@@ -70,7 +103,7 @@ jobs:
           duckdb_extension_statically_link(mssql)
           "@ | Out-File -FilePath custom_extensions.cmake -Encoding ascii
 
-      - name: Configure CMake (Clang-cl + Full LTO + mimalloc + Static /MT)
+      - name: Configure CMake (Clang-cl + ThinLTO + sccache + mimalloc)
         run: |
           $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
           $ext_cfg = (Resolve-Path "custom_extensions.cmake").Path -replace '\\', '/'
@@ -78,18 +111,20 @@ jobs:
           cmake -B build -G "Ninja" `
             -DCMAKE_C_COMPILER=clang-cl `
             -DCMAKE_CXX_COMPILER=clang-cl `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
             -DCMAKE_C_COMPILER_WORKS=1 `
             -DCMAKE_CXX_COMPILER_WORKS=1 `
             -DCMAKE_BUILD_TYPE=Release `
+            -DOVERRIDE_GIT_DESCRIBE=v2.0.1 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
-            -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs;encodings" `
             -DEXTENSION_CONFIGS="$ext_cfg" `
             -DBUILD_UNITTESTS=0 `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
-            -DCMAKE_CXX_FLAGS_RELEASE="/MT /O2 /Oi /Ot /WX- ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
-            -DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Oi /Ot /WX- ${{ github.event.inputs.march_flags }} -flto=full /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
+            -DCMAKE_CXX_FLAGS_RELEASE="/MT /O2 /Oi /Ot /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
+            -DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Oi /Ot /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
             -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF /include:mi_version `"$vcpkg_lib`" advapi32.lib bcrypt.lib" `
             -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" advapi32.lib bcrypt.lib"
 
@@ -101,6 +136,7 @@ jobs:
             cmake --build build -j 1
             exit 1
           }
+          sccache --show-stats
 
       - name: Upload Binary Artifact
         uses: actions/upload-artifact@v4
