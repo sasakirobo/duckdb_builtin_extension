@@ -24,9 +24,20 @@ jobs:
           $db_cpp = "src/main/database.cpp"
           $content = Get-Content $db_cpp -Raw
           if ($content -match '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)') {
-            $newContent = $content -replace '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)', "`$1`n`tExtensionHelper::LoadExternalExtension(*this, `"quack`");`n`tExtensionHelper::LoadExternalExtension(*this, `"excel`");"
+            $inject = @'
+          $1
+          	{
+          		ExtensionLoadOptions quack_opts;
+          		quack_opts.name = "quack";
+          		ExtensionHelper::LoadExternalExtension(*this, *fs, quack_opts);
+          		ExtensionLoadOptions excel_opts;
+          		excel_opts.name = "excel";
+          		ExtensionHelper::LoadExternalExtension(*this, *fs, excel_opts);
+          	}
+          '@
+            $newContent = $content -replace '(ExtensionHelper::[A-Za-z0-9_]+\s*\(\s*\*this\s*\)\s*;)', $inject
             Set-Content $db_cpp $newContent -NoNewline
-            Write-Host "Successfully injected auto-load into $db_cpp"
+            Write-Host "Successfully injected auto-load (v2.0.1 API) into $db_cpp"
           } else {
             Write-Error "Pattern not found in database.cpp"
             exit 1
