@@ -19,12 +19,28 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
-      - name: Checkout mssql-extension
+      - name: Checkout Official Out-of-Tree Extensions (v2.0.1)
+        run: |
+          mkdir external_extensions
+          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/quack
+          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/quack }
+
+          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/excel
+          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/excel }
+
+          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/httpfs
+          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/httpfs }
+
+          git clone --depth 1 --branch v2.0.1 https://github.com external_extensions/encodings
+          if ($LASTEXITCODE -ne 0) { git clone --depth 1 https://github.com external_extensions/encodings }
+
+      - name: Checkout mssql-extension (with submodules)
         uses: actions/checkout@v4
         with:
           repository: hugr-lab/mssql-extension
           ref: main
           path: external_extensions/mssql
+          submodules: recursive
           fetch-depth: 1
 
       - name: Fix Version Tag & Configure All 6 Extensions
@@ -33,23 +49,35 @@ jobs:
           git config user.name "Builder"
           git tag -f v2.0.1
 
+          $quack_dir = (Resolve-Path "external_extensions/quack").Path -replace '\\', '/'
+          $excel_dir = (Resolve-Path "external_extensions/excel").Path -replace '\\', '/'
+          $httpfs_dir = (Resolve-Path "external_extensions/httpfs").Path -replace '\\', '/'
+          $enc_dir = (Resolve-Path "external_extensions/encodings").Path -replace '\\', '/'
           $mssql_dir = (Resolve-Path "external_extensions/mssql").Path -replace '\\', '/'
 
           @"
 
-          duckdb_extension_load(quack)
+          duckdb_extension_load(quack
+            SOURCE_DIR "$quack_dir"
+          )
           duckdb_extension_statically_link(quack)
 
-          duckdb_extension_load(excel)
+          duckdb_extension_load(excel
+            SOURCE_DIR "$excel_dir"
+          )
           duckdb_extension_statically_link(excel)
 
           duckdb_extension_load(parquet)
           duckdb_extension_statically_link(parquet)
 
-          duckdb_extension_load(httpfs)
+          duckdb_extension_load(httpfs
+            SOURCE_DIR "$httpfs_dir"
+          )
           duckdb_extension_statically_link(httpfs)
 
-          duckdb_extension_load(encodings)
+          duckdb_extension_load(encodings
+            SOURCE_DIR "$enc_dir"
+          )
           duckdb_extension_statically_link(encodings)
 
           duckdb_extension_load(mssql
@@ -59,7 +87,7 @@ jobs:
           "@ | Add-Content -Path "extension/extension_config.cmake" -Encoding ascii
 
           Write-Host "=== extension/extension_config.cmake tail ==="
-          Get-Content "extension/extension_config.cmake" -Tail 25
+          Get-Content "extension/extension_config.cmake" -Tail 35
 
       - name: Inject Auto-Load Quack and Excel into Shell Startup
         run: |
