@@ -21,20 +21,23 @@ jobs:
 
       - name: Inject Auto-Load Quack and Excel on Startup
         run: |
-          $db_cpp = "src/main/database.cpp"
-          $content = Get-Content $db_cpp -Raw
-          $target = "LoadStaticExtensions();"
-          $replacement = @"
-          LoadStaticExtensions();
-          	ExtensionHelper::LoadExternalExtension(*this, "quack");
-          	ExtensionHelper::LoadExternalExtension(*this, "excel");
-          "@
-          if ($content -match [regex]::Escape($target)) {
-            $content = $content.Replace($target, $replacement)
-            Set-Content $db_cpp $content -NoNewline
-            Write-Host "Successfully injected auto-load for quack and excel!"
-          } else {
-            Write-Error "LoadStaticExtensions() not found in database.cpp"
+          $files = Get-ChildItem -Path "src" -Recurse -Filter "*.cpp" | Select-String -Pattern "LoadStaticExtensions\("
+          if (-not $files) {
+            Write-Error "LoadStaticExtensions() not found anywhere in src/"
+            exit 1
+          }
+          foreach ($match in $files) {
+            $path = $match.Path
+            $content = Get-Content $path -Raw
+            if ($content -match "void\s+.*LoadStaticExtensions\s*\(") {
+              # 関数定義側の末尾（閉じ波括弧の直前）ではなく呼び出し側を狙うためスキップ
+              continue
+            }
+            $newContent = $content -replace '(LoadStaticExtensions\s*\([^)]*\)\s*;)', "`$1`n`tExtensionHelper::LoadExternalExtension(*this, `"quack`");`n`tExtensionHelper::LoadExternalExtension(*this, `"excel`");"
+            if ($newContent -ne $content) {
+              Set-Content $path $newContent -NoNewline
+              Write-Host "Successfully injected auto-load into $path"
+            }
           }
 
       - name: Setup MSVC Environment
