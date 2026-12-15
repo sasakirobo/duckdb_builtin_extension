@@ -40,12 +40,13 @@ jobs:
         with:
           path: |
             ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-          key: vcpkg-win64-openssl-expat-mimalloc-v2
+          key: vcpkg-win64-openssl-curl-expat-mimalloc-v3
 
       - name: Install Dependencies via vcpkg
         run: |
           vcpkg install `
             openssl:x64-windows-static-md `
+            "curl[openssl]:x64-windows-static-md" `
             expat:x64-windows-static-md `
             minizip-ng:x64-windows-static-md `
             simdutf:x64-windows-static-md `
