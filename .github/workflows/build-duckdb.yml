@@ -19,67 +19,16 @@ jobs:
           ref: v2.0.1
           fetch-depth: 1
 
-      - name: Inject Auto-Load Quack and Excel into Shell Startup
+      - name: Fix Version Tag & Configure All 6 Extensions
         run: |
-          $shell_files = Get-ChildItem -Path "tools/shell" -Recurse -Filter "*.cpp"
-          $injected = $false
-          foreach ($f in $shell_files) {
-            $content = Get-Content $f.FullName -Raw
-            if ($content -match '(DuckDB\s+db\s*\([^)]*\)\s*;)') {
-              $inject = @'
-          $1
-          	{
-          		duckdb::Connection auto_load_con(db);
-          		auto_load_con.Query("LOAD quack; LOAD excel;");
-          	}
-          '@
-              $newContent = $content -replace '(DuckDB\s+db\s*\([^)]*\)\s*;)', $inject
-              Set-Content $f.FullName $newContent -NoNewline
-              Write-Host "Successfully injected auto-load into $($f.FullName)"
-              $injected = $true
-              break
-            }
-          }
-          if (-not $injected) {
-            Write-Warning "Could not find DuckDB db(...) in tools/shell, checking alternative..."
-          }
+          # 1. git describe が確実に v2.0.1 を返すようタグを付与
+          git config user.email "builder@example.com"
+          git config user.name "Builder"
+          git tag -f v2.0.1
 
-      - name: Setup MSVC Environment
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
-
-      - name: Cache sccache
-        uses: actions/cache@v4
-        with:
-          path: ~/AppData/Local/Mozilla/sccache
-          key: sccache-win64-v201-${{ github.event.inputs.march_flags }}-${{ github.sha }}
-          restore-keys: |
-            sccache-win64-v201-${{ github.event.inputs.march_flags }}-
-            sccache-win64-v201-
-
-      - name: Cache vcpkg packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-          key: vcpkg-win64-static-mt-openssl-curl-expat-mimalloc-v4
-
-      - name: Install Dependencies via vcpkg (Static /MT)
-        run: |
-          vcpkg install `
-            openssl:x64-windows-static `
-            "curl[openssl]:x64-windows-static" `
-            expat:x64-windows-static `
-            minizip-ng:x64-windows-static `
-            simdutf:x64-windows-static `
-            zstd:x64-windows-static `
-            mimalloc:x64-windows-static
-
-      - name: Create Extension Config (All 6 Extensions Static Link)
-        run: |
+          # 2. DuckDB 公式の extension_config.cmake に直接6拡張の静的リンクを追記
           @"
+
           duckdb_extension_load(quack)
           duckdb_extension_statically_link(quack)
 
@@ -100,12 +49,65 @@ jobs:
             GIT_TAG main
           )
           duckdb_extension_statically_link(mssql)
-          "@ | Out-File -FilePath custom_extensions.cmake -Encoding ascii
+          "@ | Add-Content -Path "extension/extension_config.cmake" -Encoding ascii
+
+          Write-Host "=== extension/extension_config.cmake tail ==="
+          Get-Content "extension/extension_config.cmake" -Tail 25
+
+      - name: Inject Auto-Load Quack and Excel into Shell Startup
+        run: |
+          $shell_cpp = Get-ChildItem -Path "tools/shell" -Recurse -Filter "*.cpp" | Select-String -Pattern "DuckDB::LibraryVersion\(\)" | Select-Object -First 1
+          if ($shell_cpp) {
+            $path = $shell_cpp.Path
+            $content = Get-Content $path -Raw
+            # バージョン表示直後（シェル起動時）に自動LOADを実行
+            $newContent = $content -replace '(DuckDB::LibraryVersion\(\)\s*;)', "`$1`n`t`tExecuteSQL(`"LOAD quack; LOAD excel;`");"
+            if ($newContent -ne $content) {
+              Set-Content $path $newContent -NoNewline
+              Write-Host "Successfully injected ExecuteSQL auto-load into $path"
+            } else {
+              Write-Warning "Regex did not replace in $path"
+            }
+          } else {
+            Write-Warning "LibraryVersion() not found in tools/shell"
+          }
+
+      - name: Setup MSVC Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Cache sccache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/Mozilla/sccache
+          key: sccache-win64-v201-6ext-${{ github.event.inputs.march_flags }}-${{ github.sha }}
+          restore-keys: |
+            sccache-win64-v201-6ext-${{ github.event.inputs.march_flags }}-
+            sccache-win64-v201-6ext-
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
+          key: vcpkg-win64-static-mt-openssl-curl-expat-mimalloc-v4
+
+      - name: Install Dependencies via vcpkg (Static /MT)
+        run: |
+          vcpkg install `
+            openssl:x64-windows-static `
+            "curl[openssl]:x64-windows-static" `
+            expat:x64-windows-static `
+            minizip-ng:x64-windows-static `
+            simdutf:x64-windows-static `
+            zstd:x64-windows-static `
+            mimalloc:x64-windows-static
 
       - name: Configure CMake (Clang-cl + ThinLTO + sccache + mimalloc + Size Opt)
         run: |
           $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
-          $ext_cfg = (Resolve-Path "custom_extensions.cmake").Path -replace '\\', '/'
 
           cmake -B build -G "Ninja" `
             -DCMAKE_C_COMPILER=clang-cl `
@@ -115,11 +117,9 @@ jobs:
             -DCMAKE_C_COMPILER_WORKS=1 `
             -DCMAKE_CXX_COMPILER_WORKS=1 `
             -DCMAKE_BUILD_TYPE=Release `
-            -DOVERRIDE_GIT_DESCRIBE=v2.0.1 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows-static `
             -DOPENSSL_USE_STATIC_LIBS=TRUE `
-            -DEXTENSION_CONFIGS="$ext_cfg" `
             -DBUILD_UNITTESTS=0 `
             -DENABLE_EXTENSION_AUTOLOADING=1 `
             -DCMAKE_CXX_FLAGS_RELEASE="/MT /O2 /Oi /Ot /Gy /Gw /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
