@@ -55,7 +55,7 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Align All Extensions to DuckDB v2.0.1
+      - name: Align All Extensions by Core Submodule Hash
         run: |
           $core_sha = (git rev-parse HEAD).Trim()
           $core_date = (git log -1 --format=%ci HEAD).Trim()
@@ -64,17 +64,33 @@ jobs:
           $exts = @("quack", "excel", "httpfs", "encodings", "mssql")
           foreach ($ext in $exts) {
             Push-Location "external_extensions/$ext"
-            # 1. v2.0.1 または 2.0.1 タグが存在すればそれを優先
-            $tag = git tag -l "*2.0.1*" | Select-Object -First 1
-            if ($tag) {
-              git checkout $tag
-              Write-Host "[$ext] Checked out tag: $tag"
+            $matched_commit = $null
+
+            # 1. 拡張リポジトリ内の 'duckdb' サブモジュールが本体 v2.0.1 ($core_sha) を指しているコミットを全履歴から探索
+            $commits = git rev-list --all
+            foreach ($c in $commits) {
+              $sub_info = git ls-tree $c duckdb 2>$null
+              if ($sub_info -and ($sub_info -match $core_sha)) {
+                $matched_commit = $c
+                break
+              }
+            }
+
+            if ($matched_commit) {
+              git checkout $matched_commit
+              Write-Host "[$ext] Matched exact core v2.0.1 submodule at commit: $matched_commit"
             } else {
-              # 2. タグが無い場合は、DuckDB本体のリリース日時以前の最新コミット（API互換コミット）を選択
-              $compat_sha = (git rev-list -n 1 --before="$core_date" HEAD).Trim()
-              if ($compat_sha) {
-                git checkout $compat_sha
-                Write-Host "[$ext] Checked out date-aligned commit: $compat_sha"
+              # 2. 完全一致が無い場合は v2.0.1 タグまたはリリース日時以前のコミットへフォールバック
+              $tag = git tag -l "*2.0.1*" | Select-Object -First 1
+              if ($tag) {
+                git checkout $tag
+                Write-Host "[$ext] Checked out tag: $tag"
+              } else {
+                $compat_sha = (git rev-list -n 1 --before="$core_date" HEAD).Trim()
+                if ($compat_sha) {
+                  git checkout $compat_sha
+                  Write-Host "[$ext] Checked out date-aligned commit: $compat_sha"
+                }
               }
             }
             git submodule update --init --recursive
