@@ -24,37 +24,62 @@ jobs:
         with:
           repository: duckdb/duckdb-quack
           path: external_extensions/quack
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Checkout excel extension
         uses: actions/checkout@v4
         with:
           repository: duckdb/duckdb-excel
           path: external_extensions/excel
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Checkout httpfs extension
         uses: actions/checkout@v4
         with:
           repository: duckdb/duckdb-httpfs
           path: external_extensions/httpfs
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Checkout encodings extension
         uses: actions/checkout@v4
         with:
           repository: duckdb/duckdb-encodings
           path: external_extensions/encodings
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Checkout mssql extension (with submodules)
         uses: actions/checkout@v4
         with:
           repository: hugr-lab/mssql-extension
-          ref: main
           path: external_extensions/mssql
           submodules: recursive
-          fetch-depth: 1
+          fetch-depth: 0
+
+      - name: Align All Extensions to DuckDB v2.0.1
+        run: |
+          $core_sha = (git rev-parse HEAD).Trim()
+          $core_date = (git log -1 --format=%ci HEAD).Trim()
+          Write-Host "DuckDB Core v2.0.1 SHA: $core_sha ($core_date)"
+
+          $exts = @("quack", "excel", "httpfs", "encodings", "mssql")
+          foreach ($ext in $exts) {
+            Push-Location "external_extensions/$ext"
+            # 1. v2.0.1 または 2.0.1 タグが存在すればそれを優先
+            $tag = git tag -l "*2.0.1*" | Select-Object -First 1
+            if ($tag) {
+              git checkout $tag
+              Write-Host "[$ext] Checked out tag: $tag"
+            } else {
+              # 2. タグが無い場合は、DuckDB本体のリリース日時以前の最新コミット（API互換コミット）を選択
+              $compat_sha = (git rev-list -n 1 --before="$core_date" HEAD).Trim()
+              if ($compat_sha) {
+                git checkout $compat_sha
+                Write-Host "[$ext] Checked out date-aligned commit: $compat_sha"
+              }
+            }
+            git submodule update --init --recursive
+            Pop-Location
+          }
 
       - name: Fix Version Tag & Configure All 6 Extensions
         run: |
