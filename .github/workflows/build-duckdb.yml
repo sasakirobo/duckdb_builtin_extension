@@ -194,7 +194,10 @@ jobs:
       - name: Configure CMake (Clang-cl + ThinLTO + sccache + mimalloc + Size Opt)
         run: |
           $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
-          $clang_rt = (clang-cl --print-libgcc-file-name).Trim() -replace '\\', '/'
+          $llvm_root = Split-Path (Split-Path (Get-Command clang-cl).Source)
+          $clang_rt_file = Get-ChildItem -Path "$llvm_root\lib\clang" -Recurse -Filter "clang_rt.builtins*.lib" | Where-Object { $_.Name -match "x86_64|builtins\.lib" } | Select-Object -First 1
+          $clang_rt = $clang_rt_file.FullName -replace '\\', '/'
+          Write-Host "Found clang_rt: $clang_rt"
 
           cmake -B build -G "Ninja" `
             -DCMAKE_C_COMPILER=clang-cl `
