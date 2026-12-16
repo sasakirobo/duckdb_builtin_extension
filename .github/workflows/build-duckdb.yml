@@ -66,7 +66,6 @@ jobs:
             Push-Location "external_extensions/$ext"
             $matched_commit = $null
 
-            # 1. 拡張リポジトリ内の 'duckdb' サブモジュールが本体 v2.0.1 ($core_sha) を指しているコミットを全履歴から探索
             $commits = git rev-list --all
             foreach ($c in $commits) {
               $sub_info = git ls-tree $c duckdb 2>$null
@@ -80,7 +79,6 @@ jobs:
               git checkout $matched_commit
               Write-Host "[$ext] Matched exact core v2.0.1 submodule at commit: $matched_commit"
             } else {
-              # 2. 完全一致が無い場合は v2.0.1 タグまたはリリース日時以前のコミットへフォールバック
               $tag = git tag -l "*2.0.1*" | Select-Object -First 1
               if ($tag) {
                 git checkout $tag
@@ -196,6 +194,7 @@ jobs:
       - name: Configure CMake (Clang-cl + ThinLTO + sccache + mimalloc + Size Opt)
         run: |
           $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
+          $clang_rt = (clang-cl --print-libgcc-file-name).Trim() -replace '\\', '/'
 
           cmake -B build -G "Ninja" `
             -DCMAKE_C_COMPILER=clang-cl `
@@ -212,8 +211,8 @@ jobs:
             -DENABLE_EXTENSION_AUTOLOADING=1 `
             -DCMAKE_CXX_FLAGS_RELEASE="/MT /O2 /Oi /Ot /Gy /Gw /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
             -DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Oi /Ot /Gy /Gw /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
-            -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF /include:mi_version `"$vcpkg_lib`" advapi32.lib bcrypt.lib" `
-            -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" advapi32.lib bcrypt.lib"
+            -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF /include:mi_version `"$vcpkg_lib`" `"$clang_rt`" advapi32.lib bcrypt.lib" `
+            -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" `"$clang_rt`" advapi32.lib bcrypt.lib"
 
       - name: Build DuckDB
         run: |
