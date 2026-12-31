@@ -91,6 +91,7 @@ jobs:
             git submodule update --init --recursive
             Pop-Location
           }
+
       - name: Fix Version Tag & Configure All 6 Extensions
         run: |
           git config user.email "builder@example.com"
@@ -127,6 +128,7 @@ jobs:
           "@ | Add-Content -Path "extension/extension_config.cmake" -Encoding ascii
           Write-Host "=== extension/extension_config.cmake tail ==="
           Get-Content "extension/extension_config.cmake" -Tail 35
+
       - name: Inject Auto-Load Quack and Excel into Shell Startup
         run: |
           $shell_cpp = Get-ChildItem -Path "tools/shell" -Recurse -Filter "*.cpp" | Select-String -Pattern "DuckDB::LibraryVersion\(\)" | Select-Object -First 1
@@ -143,6 +145,7 @@ jobs:
           } else {
             Write-Warning "LibraryVersion() not found in tools/shell"
           }
+
       - name: Setup MSVC Environment
         uses: ilammy/msvc-dev-cmd@v1
 
@@ -157,12 +160,13 @@ jobs:
           restore-keys: |
             sccache-win64-v201-6ext-${{ github.event.inputs.march_flags }}-
             sccache-win64-v201-6ext-
+
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
           path: |
             ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-          key: vcpkg-win64-static-mt-openssl-curl-expat-mimalloc-v4
+          key: vcpkg-win64-static-mt-openssl-curl-expat-mimalloc-v5
 
       - name: Install Dependencies via vcpkg (Static /MT)
         run: |
@@ -173,7 +177,9 @@ jobs:
             minizip-ng:x64-windows-static `
             simdutf:x64-windows-static `
             zstd:x64-windows-static `
+            libdeflate:x64-windows-static `
             mimalloc:x64-windows-static
+
       - name: Configure CMake (Clang-cl + ThinLTO + sccache + mimalloc + Size Opt)
         run: |
           $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
@@ -198,6 +204,7 @@ jobs:
             -DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Oi /Ot /Gy /Gw /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
             -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF /include:mi_version `"$vcpkg_lib`" `"$clang_rt`" advapi32.lib bcrypt.lib" `
             -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" `"$clang_rt`" advapi32.lib bcrypt.lib"
+
       - name: Build DuckDB
         run: |
           cmake --build build --parallel
@@ -207,6 +214,7 @@ jobs:
             exit 1
           }
           sccache --show-stats
+
       - name: Upload Binary Artifact
         uses: actions/upload-artifact@v4
         with:
