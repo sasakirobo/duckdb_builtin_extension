@@ -12,6 +12,7 @@ env:
   DUCKDB_VERSION: ${{ github.event.inputs.duckdb_version || 'v2.0.1' }}
   SCCACHE_DIR: /tmp/.sccache
   SCCACHE_CACHE_SIZE: "2G"
+  VCPKG_ROOT: /usr/local/share/vcpkg
 
 jobs:
   build-linux-max:
@@ -23,7 +24,11 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang lld libssl-dev libcurl4-openssl-dev unixodbc-dev
+          sudo apt-get install -y ninja-build clang lld libssl-dev libcurl4-openssl-dev unixodbc-dev pkg-config zip unzip tar curl
+
+      - name: Install vcpkg dependencies (minizip-ng)
+        run: |
+          $VCPKG_ROOT/vcpkg install minizip-ng:x64-linux
 
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.6
@@ -52,14 +57,14 @@ jobs:
           CXX: clang++
           CMAKE_C_COMPILER_LAUNCHER: sccache
           CMAKE_CXX_COMPILER_LAUNCHER: sccache
-          # Linux向け最適化 (x86-64-v3 / ThinLTO / lld)
           CXXFLAGS: "-O3 -march=x86-64-v3 -flto=thin -fno-math-errno"
           CFLAGS: "-O3 -march=x86-64-v3 -flto=thin -fno-math-errno"
           LDFLAGS: "-fuse-ld=lld -flto=thin"
         run: |
-          # Linuxではjemallocが有効 (BUILD_JEMALLOC=1)
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake \
+            -DVCPKG_TARGET_TRIPLET=x64-linux \
             -DBUILD_SHELL=1 \
             -DBUILD_UNITTESTS=0 \
             -DBUILD_JEMALLOC=1 \
