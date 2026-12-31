@@ -10,7 +10,8 @@ on:
 
 env:
   DUCKDB_VERSION: ${{ github.event.inputs.duckdb_version || 'v2.0.1' }}
-  SCCACHE_GHA_ENABLED: "true"
+  SCCACHE_DIR: /tmp/.sccache
+  SCCACHE_CACHE_SIZE: "2G"
 
 jobs:
   build-linux-max:
@@ -22,10 +23,20 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang lld ccache libssl-dev libcurl4-openssl-dev unixodbc-dev
+          sudo apt-get install -y ninja-build clang lld libssl-dev libcurl4-openssl-dev unixodbc-dev
 
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.6
+
+      - name: Restore sccache
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: /tmp/.sccache
+          key: sccache-linux-${{ env.DUCKDB_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            sccache-linux-${{ env.DUCKDB_VERSION }}-
+            sccache-linux-
 
       - name: Clone DuckDB
         uses: actions/checkout@v4
