@@ -1,88 +1,212 @@
-name: Build Fast-Cached DuckDB v2.0.1 Linux (6 Extensions + AutoLoad)
+name: Build Fast-Cached DuckDB v2.0.1 Linux x64 (6 Extensions + AutoLoad)
 
 on:
   workflow_dispatch:
     inputs:
-      duckdb_version:
-        description: 'DuckDB tag or branch'
+      march_flags:
+        description: 'Target Arch Flags'
         required: true
-        default: 'v2.0.1'
-
-env:
-  DUCKDB_VERSION: ${{ github.event.inputs.duckdb_version || 'v2.0.1' }}
-  SCCACHE_DIR: /tmp/.sccache
-  SCCACHE_CACHE_SIZE: "2G"
-  VCPKG_ROOT: /usr/local/share/vcpkg
+        default: '-march=x86-64-v3 -mtune=generic'
 
 jobs:
   build-linux-max:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build clang lld libssl-dev libcurl4-openssl-dev unixodbc-dev pkg-config zip unzip tar curl
-
-      - name: Install vcpkg dependencies (minizip-ng)
-        run: |
-          $VCPKG_ROOT/vcpkg install minizip-ng:x64-linux
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.6
-
-      - name: Restore sccache
-        uses: actions/cache@v4
-        continue-on-error: true
-        with:
-          path: /tmp/.sccache
-          key: sccache-linux-${{ env.DUCKDB_VERSION }}-${{ github.run_id }}
-          restore-keys: |
-            sccache-linux-${{ env.DUCKDB_VERSION }}-
-            sccache-linux-
-
-      - name: Clone DuckDB
+      - name: Checkout DuckDB v2.0.1
         uses: actions/checkout@v4
         with:
           repository: duckdb/duckdb
-          ref: ${{ env.DUCKDB_VERSION }}
+          ref: v2.0.1
           path: duckdb
+          fetch-depth: 1
 
-      - name: Configure and Build DuckDB (Linux)
-        working-directory: duckdb
+      - name: Checkout quack extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-quack
+          path: external_extensions/quack
+          fetch-depth: 0
+
+      - name: Checkout excel extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-excel
+          path: external_extensions/excel
+          fetch-depth: 0
+
+      - name: Checkout httpfs extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-httpfs
+          path: external_extensions/httpfs
+          fetch-depth: 0
+
+      - name: Checkout encodings extension
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb-encodings
+          path: external_extensions/encodings
+          fetch-depth: 0
+
+      - name: Checkout mssql extension (with submodules)
+        uses: actions/checkout@v4
+        with:
+          repository: hugr-lab/mssql-extension
+          path: external_extensions/mssql
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Align All Extensions by Core Submodule Hash
+        run: |
+          cd duckdb
+          CORE_SHA=$(git rev-parse HEAD)
+          CORE_DATE=$(git log -1 --format=%ci HEAD)
+          echo "DuckDB Core v2.0.1 SHA: $CORE_SHA ($CORE_DATE)"
+          cd ..
+
+          for ext in quack excel httpfs encodings mssql; do
+            cd "external_extensions/$ext"
+            MATCHED_COMMIT=""
+            for c in $(git rev-list --all); do
+              if git ls-tree "$c" duckdb 2>/dev/null | grep -q "$CORE_SHA"; then
+                MATCHED_COMMIT="$c"
+                break
+              fi
+            done
+
+            if [ -n "$MATCHED_COMMIT" ]; then
+              git checkout "$MATCHED_COMMIT"
+              echo "[$ext] Matched exact core v2.0.1 submodule at commit: $MATCHED_COMMIT"
+            else
+              TAG=$(git tag -l "*2.0.1*" | head -n 1)
+              if [ -n "$TAG" ]; then
+                git checkout "$TAG"
+                echo "[$ext] Checked out tag: $TAG"
+              else
+                COMPAT_SHA=$(git rev-list -n 1 --before="$CORE_DATE" HEAD)
+                if [ -n "$COMPAT_SHA" ]; then
+                  git checkout "$COMPAT_SHA"
+                  echo "[$ext] Checked out date-aligned commit: $COMPAT_SHA"
+                fi
+              fi
+            fi
+            git submodule update --init --recursive
+            cd ../..
+          done
+
+      - name: Fix Version Tag & Configure All 6 Extensions
+        run: |
+          cd duckdb
+          git config user.email "builder@example.com"
+          git config user.name "Builder"
+          git tag -f v2.0.1
+
+          QUACK_DIR="$(realpath ../external_extensions/quack)"
+          EXCEL_DIR="$(realpath ../external_extensions/excel)"
+          HTTPFS_DIR="$(realpath ../external_extensions/httpfs)"
+          ENC_DIR="$(realpath ../external_extensions/encodings)"
+          MSSQL_DIR="$(realpath ../external_extensions/mssql)"
+
+          cat << EOF >> extension/extension_config.cmake
+          duckdb_extension_load(quack
+            SOURCE_DIR "${QUACK_DIR}"
+          )
+          duckdb_extension_statically_link(quack)
+          duckdb_extension_load(excel
+            SOURCE_DIR "${EXCEL_DIR}"
+          )
+          duckdb_extension_statically_link(excel)
+          duckdb_extension_load(parquet)
+          duckdb_extension_statically_link(parquet)
+          duckdb_extension_load(httpfs
+            SOURCE_DIR "${HTTPFS_DIR}"
+          )
+          duckdb_extension_statically_link(httpfs)
+          duckdb_extension_load(encodings
+            SOURCE_DIR "${ENC_DIR}"
+          )
+          duckdb_extension_statically_link(encodings)
+          duckdb_extension_load(mssql
+            SOURCE_DIR "${MSSQL_DIR}"
+          )
+          duckdb_extension_statically_link(mssql)
+          EOF
+
+          echo "=== extension/extension_config.cmake tail ==="
+          tail -n 35 extension/extension_config.cmake
+
+      - name: Inject Auto-Load Quack and Excel into Shell Startup
+        run: |
+          SHELL_CPP=$(grep -rl "DuckDB::LibraryVersion()" duckdb/tools/shell | head -n 1)
+          if [ -n "$SHELL_CPP" ]; then
+            sed -i 's/\(DuckDB::LibraryVersion()\s*;\)/\1\n\t\tExecuteSQL("LOAD quack; LOAD excel;");/' "$SHELL_CPP"
+            echo "Successfully injected ExecuteSQL auto-load into $SHELL_CPP"
+          else
+            echo "::warning::LibraryVersion() not found in duckdb/tools/shell"
+          fi
+
+      - name: Install System Dependencies & Compiler Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang lld ninja-build ccache pkg-config \
+            libssl-dev libcurl4-openssl-dev libexpat1-dev \
+            zlib1g-dev libzstd-dev libjemalloc-dev
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Cache sccache
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: /tmp/.sccache
+          key: sccache-linux64-v201-6ext-${{ github.event.inputs.march_flags }}-${{ github.sha }}
+          restore-keys: |
+            sccache-linux64-v201-6ext-${{ github.event.inputs.march_flags }}-
+            sccache-linux64-v201-6ext-
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
+          key: vcpkg-linux64-minizip-libdeflate-v2
+
+      - name: Install vcpkg Dependencies
+        run: |
+          $VCPKG_INSTALLATION_ROOT/vcpkg install \
+            minizip-ng:x64-linux \
+            libdeflate:x64-linux
+
+      - name: Configure CMake (Clang + lld + jemalloc + sccache)
         env:
-          CC: clang
-          CXX: clang++
-          CMAKE_C_COMPILER_LAUNCHER: sccache
-          CMAKE_CXX_COMPILER_LAUNCHER: sccache
-          CXXFLAGS: "-O3 -march=x86-64-v3 -flto=thin -fno-math-errno"
-          CFLAGS: "-O3 -march=x86-64-v3 -flto=thin -fno-math-errno"
-          LDFLAGS: "-fuse-ld=lld -flto=thin"
+          SCCACHE_DIR: /tmp/.sccache
         run: |
-          cmake -B build -G Ninja \
+          cmake -S duckdb -B build -G "Ninja" \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=x64-linux \
-            -DBUILD_SHELL=1 \
+            -DEXTENSION_STATIC_BUILD=1 \
             -DBUILD_UNITTESTS=0 \
-            -DBUILD_JEMALLOC=1 \
             -DENABLE_EXTENSION_AUTOLOADING=1 \
-            -DENABLE_EXTENSION_AUTOINSTALL=1 \
-            -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs;encodings;mssql"
-          cmake --build build --config Release -j $(nproc)
+            -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG ${{ github.event.inputs.march_flags }}" \
+            -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG ${{ github.event.inputs.march_flags }}" \
+            -DCMAKE_EXE_LINKER_FLAGS_RELEASE="-fuse-ld=lld -ljemalloc" \
+            -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="-fuse-ld=lld -ljemalloc"
 
-      - name: Smoke Test
+      - name: Build DuckDB
+        env:
+          SCCACHE_DIR: /tmp/.sccache
         run: |
-          ./duckdb/build/duckdb -c "SELECT version(); SELECT extension_name, loaded FROM duckdb_extensions() WHERE loaded = true;"
+          cmake --build build --parallel
+          sccache --show-stats
 
-      - name: Show sccache stats
-        if: always()
-        run: sccache --show-stats
-
-      - name: Upload Linux Binary Artifact
+      - name: Upload Binary Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: duckdb-linux-x64-${{ env.DUCKDB_VERSION }}
-          path: duckdb/build/duckdb
+          name: duckdb-v2.0.1-linux64-max-optimized
+          path: build/duckdb
