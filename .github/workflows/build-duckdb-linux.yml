@@ -1,0 +1,69 @@
+name: Build Fast-Cached DuckDB v2.0.1 Linux (6 Extensions + AutoLoad)
+
+on:
+  workflow_dispatch:
+    inputs:
+      duckdb_version:
+        description: 'DuckDB tag or branch'
+        required: true
+        default: 'v2.0.1'
+
+env:
+  DUCKDB_VERSION: ${{ github.event.inputs.duckdb_version || 'v2.0.1' }}
+  SCCACHE_GHA_ENABLED: "true"
+
+jobs:
+  build-linux-max:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build clang lld ccache libssl-dev libcurl4-openssl-dev unixodbc-dev
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.6
+
+      - name: Clone DuckDB
+        run: |
+          git clone --depth 1 --branch ${{ env.DUCKDB_VERSION }} https://github.com
+
+      - name: Configure and Build DuckDB (Linux)
+        working-directory: duckdb
+        env:
+          CC: clang
+          CXX: clang++
+          CMAKE_C_COMPILER_LAUNCHER: sccache
+          CMAKE_CXX_COMPILER_LAUNCHER: sccache
+          # Linux向け最適化 (x86-64-v3 / ThinLTO / lld)
+          CXXFLAGS: "-O3 -march=x86-64-v3 -flto=thin -fno-math-errno"
+          CFLAGS: "-O3 -march=x86-64-v3 -flto=thin -fno-math-errno"
+          LDFLAGS: "-fuse-ld=lld -flto=thin"
+        run: |
+          # Linuxではjemallocが有効 (BUILD_JEMALLOC=1)
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHELL=1 \
+            -DBUILD_UNITTESTS=0 \
+            -DBUILD_JEMALLOC=1 \
+            -DENABLE_EXTENSION_AUTOLOADING=1 \
+            -DENABLE_EXTENSION_AUTOINSTALL=1 \
+            -DBUILD_EXTENSIONS="quack;excel;parquet;httpfs;encodings;mssql"
+          cmake --build build --config Release -j $(nproc)
+
+      - name: Smoke Test
+        run: |
+          ./duckdb/build/duckdb -c "SELECT version(); SELECT extension_name, loaded FROM duckdb_extensions() WHERE loaded = true;"
+
+      - name: Show sccache stats
+        if: always()
+        run: sccache --show-stats
+
+      - name: Upload Linux Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: duckdb-linux-x64-${{ env.DUCKDB_VERSION }}
+          path: duckdb/build/duckdb
