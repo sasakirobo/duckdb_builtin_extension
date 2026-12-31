@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout DuckDB v2.0.1
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: duckdb/duckdb
           ref: v2.0.1
@@ -21,35 +21,35 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout quack extension
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: duckdb/duckdb-quack
           path: external_extensions/quack
           fetch-depth: 0
 
       - name: Checkout excel extension
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: duckdb/duckdb-excel
           path: external_extensions/excel
           fetch-depth: 0
 
       - name: Checkout httpfs extension
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: duckdb/duckdb-httpfs
           path: external_extensions/httpfs
           fetch-depth: 0
 
       - name: Checkout encodings extension
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: duckdb/duckdb-encodings
           path: external_extensions/encodings
           fetch-depth: 0
 
       - name: Checkout mssql extension (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: hugr-lab/mssql-extension
           path: external_extensions/mssql
@@ -154,11 +154,11 @@ jobs:
             zlib1g-dev libzstd-dev libjemalloc-dev
 
       - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
 
       - name: Cache sccache
         continue-on-error: true
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: /tmp/.sccache
           key: sccache-linux64-v201-6ext-${{ github.event.inputs.march_flags }}-${{ github.sha }}
@@ -167,7 +167,7 @@ jobs:
             sccache-linux64-v201-6ext-
 
       - name: Cache vcpkg packages
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
           key: vcpkg-linux64-minizip-libdeflate-simdutf-v3
@@ -208,7 +208,7 @@ jobs:
           sccache --show-stats
 
       - name: Upload Binary Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: duckdb-v2.0.1-linux64-max-optimized
           path: build/duckdb
