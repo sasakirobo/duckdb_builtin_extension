@@ -170,12 +170,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.VCPKG_INSTALLATION_ROOT }}/installed
-          key: vcpkg-linux64-minizip-libdeflate-v2
+          key: vcpkg-linux64-minizip-libdeflate-simdutf-v3
 
       - name: Install vcpkg Dependencies
         run: |
           $VCPKG_INSTALLATION_ROOT/vcpkg install \
+            openssl:x64-linux \
             minizip-ng:x64-linux \
+            simdutf:x64-linux \
             libdeflate:x64-linux
 
       - name: Configure CMake (Clang + lld + jemalloc + sccache)
