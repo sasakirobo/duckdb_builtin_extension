@@ -28,8 +28,11 @@ jobs:
         uses: mozilla-actions/sccache-action@v0.0.6
 
       - name: Clone DuckDB
-        run: |
-          git clone --depth 1 --branch ${{ env.DUCKDB_VERSION }} https://github.com
+        uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb
+          ref: ${{ env.DUCKDB_VERSION }}
+          path: duckdb
 
       - name: Configure and Build DuckDB (Linux)
         working-directory: duckdb
