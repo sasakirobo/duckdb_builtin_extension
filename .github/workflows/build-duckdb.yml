@@ -60,12 +60,10 @@ jobs:
           $core_sha = (git rev-parse HEAD).Trim()
           $core_date = (git log -1 --format=%ci HEAD).Trim()
           Write-Host "DuckDB Core v2.0.1 SHA: $core_sha ($core_date)"
-
           $exts = @("quack", "excel", "httpfs", "encodings", "mssql")
           foreach ($ext in $exts) {
             Push-Location "external_extensions/$ext"
             $matched_commit = $null
-
             $commits = git rev-list --all
             foreach ($c in $commits) {
               $sub_info = git ls-tree $c duckdb 2>$null
@@ -74,7 +72,6 @@ jobs:
                 break
               }
             }
-
             if ($matched_commit) {
               git checkout $matched_commit
               Write-Host "[$ext] Matched exact core v2.0.1 submodule at commit: $matched_commit"
@@ -94,53 +91,42 @@ jobs:
             git submodule update --init --recursive
             Pop-Location
           }
-
       - name: Fix Version Tag & Configure All 6 Extensions
         run: |
           git config user.email "builder@example.com"
           git config user.name "Builder"
           git tag -f v2.0.1
-
           $quack_dir = (Resolve-Path "external_extensions/quack").Path -replace '\\', '/'
           $excel_dir = (Resolve-Path "external_extensions/excel").Path -replace '\\', '/'
           $httpfs_dir = (Resolve-Path "external_extensions/httpfs").Path -replace '\\', '/'
           $enc_dir = (Resolve-Path "external_extensions/encodings").Path -replace '\\', '/'
           $mssql_dir = (Resolve-Path "external_extensions/mssql").Path -replace '\\', '/'
-
           @"
-
           duckdb_extension_load(quack
             SOURCE_DIR "$quack_dir"
           )
           duckdb_extension_statically_link(quack)
-
           duckdb_extension_load(excel
             SOURCE_DIR "$excel_dir"
           )
           duckdb_extension_statically_link(excel)
-
           duckdb_extension_load(parquet)
           duckdb_extension_statically_link(parquet)
-
           duckdb_extension_load(httpfs
             SOURCE_DIR "$httpfs_dir"
           )
           duckdb_extension_statically_link(httpfs)
-
           duckdb_extension_load(encodings
             SOURCE_DIR "$enc_dir"
           )
           duckdb_extension_statically_link(encodings)
-
           duckdb_extension_load(mssql
             SOURCE_DIR "$mssql_dir"
           )
           duckdb_extension_statically_link(mssql)
           "@ | Add-Content -Path "extension/extension_config.cmake" -Encoding ascii
-
           Write-Host "=== extension/extension_config.cmake tail ==="
           Get-Content "extension/extension_config.cmake" -Tail 35
-
       - name: Inject Auto-Load Quack and Excel into Shell Startup
         run: |
           $shell_cpp = Get-ChildItem -Path "tools/shell" -Recurse -Filter "*.cpp" | Select-String -Pattern "DuckDB::LibraryVersion\(\)" | Select-Object -First 1
@@ -157,7 +143,6 @@ jobs:
           } else {
             Write-Warning "LibraryVersion() not found in tools/shell"
           }
-
       - name: Setup MSVC Environment
         uses: ilammy/msvc-dev-cmd@v1
 
@@ -172,7 +157,6 @@ jobs:
           restore-keys: |
             sccache-win64-v201-6ext-${{ github.event.inputs.march_flags }}-
             sccache-win64-v201-6ext-
-
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
@@ -190,7 +174,6 @@ jobs:
             simdutf:x64-windows-static `
             zstd:x64-windows-static `
             mimalloc:x64-windows-static
-
       - name: Configure CMake (Clang-cl + ThinLTO + sccache + mimalloc + Size Opt)
         run: |
           $vcpkg_lib = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static/lib/mimalloc.lib"
@@ -198,7 +181,6 @@ jobs:
           $clang_rt_file = Get-ChildItem -Path "$llvm_root\lib\clang" -Recurse -Filter "clang_rt.builtins*.lib" | Where-Object { $_.Name -match "x86_64|builtins\.lib" } | Select-Object -First 1
           $clang_rt = $clang_rt_file.FullName -replace '\\', '/'
           Write-Host "Found clang_rt: $clang_rt"
-
           cmake -B build -G "Ninja" `
             -DCMAKE_C_COMPILER=clang-cl `
             -DCMAKE_CXX_COMPILER=clang-cl `
@@ -216,7 +198,6 @@ jobs:
             -DCMAKE_C_FLAGS_RELEASE="/MT /O2 /Oi /Ot /Gy /Gw /WX- ${{ github.event.inputs.march_flags }} -flto=thin /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNDEBUG" `
             -DCMAKE_EXE_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF /include:mi_version `"$vcpkg_lib`" `"$clang_rt`" advapi32.lib bcrypt.lib" `
             -DCMAKE_SHARED_LINKER_FLAGS_RELEASE="/OPT:REF /OPT:ICF `"$vcpkg_lib`" `"$clang_rt`" advapi32.lib bcrypt.lib"
-
       - name: Build DuckDB
         run: |
           cmake --build build --parallel
@@ -226,7 +207,6 @@ jobs:
             exit 1
           }
           sccache --show-stats
-
       - name: Upload Binary Artifact
         uses: actions/upload-artifact@v4
         with:
